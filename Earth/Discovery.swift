@@ -41,7 +41,7 @@ struct Host: View {
             }
             Spacer(minLength: 0)
             VStack(alignment: .trailing) {
-                Text(plan.day.isEmpty ? "Flexible" : plan.day).monospacedDigit()
+                Text(plan.dates).multilineTextAlignment(.trailing).monospacedDigit().frame(maxWidth: 110, alignment: .trailing)
                 Text(plan.availability).foregroundStyle(.tint).bold()
             }
         }.font(.caption)
@@ -51,18 +51,24 @@ struct Host: View {
 struct Card: View {
     let plan: Plan
     var body: some View {
-        NavigationLink {
-            Detail(plan: plan)
-        } label: {
-            VStack(spacing: 12) {
+        VStack(spacing: 12) {
+            NavigationLink { Detail(plan: plan) } label: {
                 Picture(path: plan.photos?.first, fallback: plan.cover)
                     .aspectRatio(1.65, contentMode: .fit)
                     .overlay(alignment: .bottomLeading) {
-                        Label(plan.place, systemImage: "mappin").font(.subheadline.bold())
+                        Label(plan.locationBadge, systemImage: "mappin").font(.subheadline.bold())
                             .padding(9).background(.regularMaterial, in: Capsule()).padding(12)
                     }.clipShape(RoundedRectangle(cornerRadius: 20))
-                Host(plan: plan)
-            }.contentShape(Rectangle())
+            }.accessibilityLabel("View " + plan.title)
+            NavigationLink { Detail(plan: plan) } label: {
+                Host(plan: plan).contentShape(Rectangle())
+            }.overlay(alignment: .topLeading) {
+                if let host = plan.publisher {
+                    NavigationLink { Profile(person: host) } label: {
+                        Color.clear.frame(width: 44,height: 44).contentShape(Rectangle())
+                    }.accessibilityLabel("View profile for " + host.name)
+                }
+            }
         }.buttonStyle(.plain)
     }
 }
@@ -79,12 +85,15 @@ struct PlanGrid: View {
 struct Feed: View {
     @EnvironmentObject var earth: Earth
     let quick: Bool
+    @AppStorage("headingFont") var headingFont = "DM Sans"
+    @AppStorage("primary") var primary = 0xd52f2e
     @State private var plans: [Plan]?
     @State private var featured = [Plan]()
     @State private var nearby = [Plan]()
     @State private var error = ""
     @State private var query = ""
-    @State private var city = ""
+    @State private var choosingCity = false
+    var city: String { earth.selectedCity }
     @State private var tag = ""
     @State private var filters = false
     @State private var compose = false
@@ -93,34 +102,67 @@ struct Feed: View {
     @State private var people = 1
     @State private var women = false
     @State private var radius = 50
+    @State private var settings = SearchOptions()
+    @State private var nextOffset = 0
+    @State private var aroundOffset = 0
+    @State private var generation = 0
+    var searching: Bool { !query.isEmpty || !tag.isEmpty || dated || women || people > 1 || settings.active }
+    func path(_ offset: Int, nearby: Bool) -> String {
+        settings.path(resource, city: city, country: earth.country, radius: radius, from: dated ? date : nil,
+                      people: people, offset: offset, nearby: nearby)
+    }
+    func more(_ around: Bool) async throws {
+        let current = generation
+        let offset = around ? aroundOffset : nextOffset
+        let page: [Plan] = try await earth.request(path(offset, nearby: around))
+        guard current == generation else { return }
+        let existing = Set((around ? nearby : (plans ?? [])).map(\.id))
+        let unique = page.filter { !existing.contains($0.id) }
+        let next = page.count == 100 && !unique.isEmpty ? offset + 100 : 0
+        if around { nearby += unique; aroundOffset = next }
+        else { plans = (plans ?? []) + unique; nextOffset = next }
+    }
     var filtered: [Plan] {
         (plans ?? []).filter { plan in
             let searchable = [plan.title, plan.place, plan.origin ?? "", plan.host].joined(separator: " ")
+            if settings.open && (plan.cancelled == true || plan.availability == "Full") { return false }
+            if !settings.selectedTags.isEmpty && settings.selectedTags.isDisjoint(with: plan.tags ?? [plan.type ?? plan.style ?? ""]) { return false }
+            if dated && quick && (plan.day < date.earthDay || plan.day > (settings.dateRange ? max(settings.end,date).earthDay : date.earthDay)) { return false }
             return (query.isEmpty || searchable.localizedCaseInsensitiveContains(query))
                 && (tag.isEmpty || plan.tags?.contains(tag) == true || plan.type == tag || plan.style == tag)
-                && (!dated || plan.day == date.earthDay)
                 && (plan.groupSize ?? people) >= people && (!women || plan.womenOnly == true)
         }
     }
     var resource: String { quick ? "quickies" : "trips" }
     func load() async {
+        generation += 1
+        let current = generation
         error = ""
+        nextOffset = 0
+        aroundOffset = 0
         do {
-            plans = try await earth.request(resource)
-            featured = try await earth.request(resource + "?featured=true")
+            let page: [Plan] = try await earth.request(path(0, nearby: false))
+            guard generation == current else { return }
+            plans = page
+            nextOffset = page.count == 100 ? 100 : 0
+            let ranked: [Plan] = try await earth.request(resource + "?featured=true")
+            guard generation == current else { return }
+            featured = ranked
             nearby = []
             if !city.isEmpty {
-                var parts = URLComponents()
-                parts.queryItems = [URLQueryItem(name: "originCity", value: city),
-                                    URLQueryItem(name: "radiusKm", value: String(radius)),
-                                    URLQueryItem(name: "aroundYou", value: "true")]
-                nearby = try await earth.request(resource + "?" + (parts.percentEncodedQuery ?? ""))
+                let local: [Plan] = try await earth.request(path(0, nearby: true))
+                guard generation == current else { return }
+                nearby = local
+                aroundOffset = local.count == 100 ? 100 : 0
             }
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                Button { choosingCity = true } label: {
+                    Label(city.isEmpty ? "All cities" : city, systemImage: "mappin.and.ellipse")
+                }
                 HStack {
                     Image(systemName: "magnifyingglass")
                     TextField(quick ? "Search activities" : "Where to?", text: $query)
@@ -129,13 +171,13 @@ struct Feed: View {
                     }
                 }.padding(.horizontal, 16).background(.background, in: Capsule())
                     .overlay(Capsule().stroke(.quaternary)).shadow(color: .black.opacity(0.08), radius: 6, y: 3)
-                Text(quick ? "Find your next little plan" : "Find your next adventure").font(.title2.bold())
+                Text(quick ? "Find your next little plan" : "Find your next adventure").font(StyleOptions.font(headingFont, heading: true).bold())
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
                         ForEach([""] + categories(quick), id: \.self) { value in
                             Button(value.isEmpty ? "All" : value) { tag = value }
                                 .buttonStyle(.bordered).buttonBorderShape(.capsule)
-                                .tint(tag == value ? Color(red: 213/255, green: 47/255, blue: 46/255) : .secondary)
+                                .tint(tag == value ? StyleOptions.color(primary) : .secondary)
                         }
                     }
                 }
@@ -145,17 +187,22 @@ struct Feed: View {
                 }
                 if plans != nil {
                     results
+                    if searching && nextOffset > 0 { ActionButton("Load more plans") { try await more(false) } }
                 } else if error.isEmpty { ProgressView() }
                 if !city.isEmpty {
                     Text("Around \(city)").font(.title2.bold())
                     if nearby.isEmpty { Text("No nearby plans found.") }
                     PlanGrid(plans: nearby)
+                    if aroundOffset > 0 { ActionButton("More nearby plans") { try await more(true) } }
                 } else {
-                    Button("Choose a city for Around you") { filters = true }
+                    Button("Choose a city for Around you") { choosingCity = true }
                 }
             }.padding()
         }.refreshable { await load() }
-            .task(id: earth.revision) { await load() }
+            .sheet(isPresented: $choosingCity) {
+                NavigationStack { CityPicker(quick: quick, city: $earth.selectedCity) }
+            }
+            .task(id: "\(earth.revision)-\(city)-\(earth.country ?? "")") { await load() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -168,21 +215,30 @@ struct Feed: View {
                 NavigationStack {
                     Form {
                         Toggle("Choose date", isOn: $dated)
-                        if dated { DatePicker("Date", selection: $date, displayedComponents: .date) }
-                        Stepper("Group size \(people)+", value: $people, in: 1...50)
+                        if dated {
+                            DatePicker("From", selection: $date, displayedComponents: .date)
+                                .onChange(of: date) { settings.end = max(settings.end,date) }
+                            Toggle("Date range", isOn: $settings.dateRange)
+                            if settings.dateRange { DatePicker("To", selection: $settings.end, in: date..., displayedComponents: .date) }
+                        }
+                        AdvancedFilters(quick: quick, settings: $settings)
+                        Stepper("Group size \(people)+", value: $people, in: 1...29)
                         Toggle("Women only", isOn: $women)
                         Section("Around you") {
-                            CityField(city: $city)
-                            LocateButton(city: $city)
+                            NavigationLink(city.isEmpty ? "Choose city" : city) {
+                                CityPicker(quick: quick, city: $earth.selectedCity)
+                            }
                             Stepper("Within \(radius) km", value: $radius, in: 10...500, step: 10)
                         }
                         Button("Clear filters") {
+                            settings = SearchOptions()
                             dated = false
                             women = false
                             people = 1
                             tag = ""
                             query = ""
-                            city = ""
+                            earth.selectedCity = ""
+                            earth.country = nil
                             radius = 50
                         }
                     }.navigationTitle("Filters").toolbar { Button("Done") { filters = false } }
@@ -192,12 +248,12 @@ struct Feed: View {
     @ViewBuilder var results: some View {
         if filtered.isEmpty {
             ContentUnavailableView("No plans found", systemImage: "map", description: Text("Try a different search or share a plan."))
-        } else if query.isEmpty && tag.isEmpty && !dated && !women && people == 1 {
+        } else if !searching {
             HStack {
                 Text("Featured").font(.title2.bold())
                 Spacer()
                 NavigationLink("See all →") {
-                    ScrollView { PlanGrid(plans: filtered).padding() }.navigationTitle(quick ? "Quickies" : "Travel together")
+                    AllPlans(quick: quick, plans: featured.isEmpty ? filtered : featured)
                 }
             }
             ScrollView(.horizontal, showsIndicators: false) {

@@ -5,6 +5,7 @@ struct CityField: View {
     struct Suggestion: Identifiable, Decodable {
         let id: Int
         let name, country: String
+        let countryCode: String?
     }
     @EnvironmentObject var earth: Earth
     @Binding var city: String

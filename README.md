@@ -14,25 +14,34 @@ Release uses a deliberately inactive placeholder. Change `EARTH_ORIGIN` in Relea
 
 | iOS source | Web features covered |
 | --- | --- |
-| EarthApp, Discovery | Tab shell, discovery carousel, search within loaded plans, filters, nearby results, Quickies, personal plans |
-| Publishing, Community | Trip and activity forms, photo uploads, details, travelers, requests, joining, leaving and host management |
-| Account, Device | Password and code sign-in, recovery, registration, profile, reviews, selfie check, policies, privacy, blocking, reporting, appearance, deletion, city lookup |
-| Messages, MessageKeys, Cipher | Grouped inbox, recent conversation history, direct and group sending, server-selected messaging mode, device-only Keychain identities and peer pins |
+| EarthApp, Discovery, CityPicker, Search | Four tabs, featured cards, location, date range, budgets, transport, ratings, group filters, pagination and personal plans |
+| Publishing, Community, PlanPresentation | Trip and activity forms, 24-hour background draft recovery, gallery, itinerary, costs, travelers, requests, joining, leaving and host management |
+| Account, AccountOptions, MobileContact | Registration, sign-in, recovery, contact linking, password changes, privacy, appearance, FAQ, purchase history, entitlement-backed boosts and account deletion |
+| ProfileDetails, Device, Moderation | Photo and private verification, badges, interests, languages, reviews, completed trips, blocking, reporting and moderator decisions |
+| Magnet | Foreground updates, permission and eligibility checks, pause, radius, release settings, Pulls, introductions and promotion to normal chat |
+| Messages, ChatTools, Delivery, MessageKeys, Cipher | Inbox filters, older messages, replies, reactions, read state, requests, unsend, delete, reports, direct and group chat, encryption safety codes and queued introductions |
 
-The red accent, earth. wordmark, travel photography, illustrated covers and policy text come from earth-frontend. The app icon uses earth-blue-marble.jpg. Keep Policies.json and the registration rules version in sync with the service.
+DM Sans and its OFL license, the city catalog, travel badge artwork, covers, photos and policies came from earth-frontend. DialingCodes.json contains country calling codes generated from the frontend’s libphonenumber-js dependency. Keep policies, registration rules, phone metadata and assets synchronized when the web app changes.
 
-### Remaining differences
+### Runtime behavior and limits
 
-- Search filters act on the returned page. Advanced search, pagination, draft persistence, richer badges, interest editing, account contact linking, private verification and moderation screens are incomplete.
-- No Magnet introductions, continuous location sharing, APNs, Google login, billing, boosts or purchase history. Location is requested on demand for city resolution. The notifications preference updates the server only.
-- Chat uses foreground polling. Older-history pagination, reactions, quoting, offline delivery queues and some request-specific actions remain web features. A server configured for encrypted chat currently binds a user to the first registered key. A second device cannot import a browser’s private key. The client surfaces the conflict. A server configured for unencrypted messaging receives readable content.
-- Uploaded assets, support addresses, policy copy and privacy declarations need release-owner review against actual hosting, processing and retention practices.
+- Magnet requires an eligible account, server availability and access, location sharing, device permission and explicit opt-in. Go to Settings, enable Share city, allow location, then enable Magnet. Find Pulls in Settings or Messages. Updates run only while active, use coordinates rounded to three decimals, are throttled to ten seconds and refresh when stationary. There is no background location mode.
+- The app displays existing purchases and can consume available boosts. New App Store transactions and Google login are excluded pending product IDs, server-side entitlement verification and native authentication configuration. No web checkout is embedded.
+- Notifications control in-app badges. Chat and inbox updates use foreground polling. The outbox queues introductions when a peer has no registered messaging key. Ordinary failed sends retain the draft for manual retry. An encrypted account is bound to its first registered key by the existing server. Browser private keys cannot be imported automatically. Unencrypted deployments receive readable messages.
+- Trip filters use the API. Keyword matching, activity tags and Quickie date filters apply to loaded pages. Load more to include subsequent results. Drafts are scoped to the signed-in user, expire after 24 hours and are discarded on explicit cancellation, publication or logout.
+- Deployment configuration, support addresses, policy copy, data disclosures and rights to published assets need release-owner review.
 
 ## Verification
 
-On macOS, run the commands in .github/workflows/build.yml with RUNNER_TEMP set to a writable temporary directory. The checks exercise plan decoding, availability, a disposable WebCrypto message fixture, message direction and group round trips. CI also builds for the simulator and unsigned device. Linux syntax and resource validation cannot establish Swift type correctness or runtime behavior.
+On macOS, run the commands in .github/workflows/build.yml with RUNNER_TEMP set to a writable temporary directory. The checks exercise plan decoding, availability, a disposable WebCrypto message fixture, message direction, group round trips, Magnet eligibility and permissions, read-only conversations and encoded filter queries. CI also builds for the simulator and unsigned device. Linux syntax and resource validation cannot establish Swift type correctness or runtime behavior.
 
 Before releasing, test a small iPhone and an iPad with VoiceOver, large text, light and dark mode, denied permissions, offline recovery and expired sessions. Compare against the four mobile web tabs using the same backend data. Use two test accounts to publish, request, accept, exchange messages, report, block and unblock. Check both server messaging modes separately. Test deletion only on a disposable account.
+
+### Integration checks
+
+- With two eligible test accounts and the backend Magnet feature enabled, simulate nearby coordinates. Check that each account sees a Pull, then send an introduction, accept it and reply in normal chat. Repeat with decline and block. Check that backgrounding, pausing, revoking permission and disabling Magnet stop updates. Check clear-location behavior.
+- Use separate ordinary and moderator accounts to check the private selfie and report queues. Verify access restrictions, evidence, confirmation and resolution. Only use disposable fixtures.
+- Check an existing entitlement, no entitlement and disabled billing. Verify receipt history and that the client never initiates a web payment.
 
 ## Distribution checklist
 

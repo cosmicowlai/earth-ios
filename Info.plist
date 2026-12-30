@@ -21,7 +21,11 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Use the front camera to take a selfie for optional profile photo verification.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Find your city to show nearby trips and Quickies when you choose Use current location.</string>
+	<string>Find your city and nearby plans. When Magnet is enabled, Earth sends location while open to introduce nearby travelers.</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>dm-sans.ttf</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

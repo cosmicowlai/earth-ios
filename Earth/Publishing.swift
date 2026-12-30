@@ -9,6 +9,9 @@ struct Composer: View {
     let quick: Bool
     var editing: Plan?
     @State private var loaded = false
+    @Environment(\.scenePhase) private var phase
+    @State private var style = ""
+    @State private var stay = ""
     @State private var initialMembers = 1
     @State private var extras = [String:String]()
     @State private var costs = [String:String]()
@@ -16,6 +19,8 @@ struct Composer: View {
     private static let costFields = ["costAccommodation","costTransport","costFood"]
 
     func populate(_ plan: Plan) {
+        style = plan.style ?? ""
+        stay = plan.accommodation ?? ""
         title = plan.title
         place = plan.place
         origin = plan.origin ?? ""
@@ -61,6 +66,92 @@ struct Composer: View {
     @State private var eligible = false
     @State private var publicationKey = UUID().uuidString
     @State private var lastPayload: Data?
+
+    private struct Draft: Codable {
+        let saved: Date
+        let title: String
+        let place: String
+        let origin: String
+        let details: String
+        let itinerary: String
+        let price: String
+        let currency: String
+        let style: String
+        let stay: String
+        let tags: [String]
+        let photos: [String]
+        let start: Date
+        let end: Date
+        let hasEnd: Bool
+        let flexible: Bool
+        let size: Int
+        let women: Bool
+        let extras: [String:String]
+        let costs: [String:String]
+        let initialMembers: Int
+        let publicationKey: String
+        let lastPayload: Data?
+    }
+    private var draftKey: String {
+        "publication." + (earth.user?.id ?? "") + (quick ? ".quickie" : ".trip")
+    }
+    private func clearDraft() {
+        if editing == nil { UserDefaults.standard.removeObject(forKey: draftKey) }
+    }
+    private func saveDraft() {
+        guard editing == nil, earth.user != nil else { return }
+        let draft = Draft(saved: Date(),
+            title: title,
+            place: place,
+            origin: origin,
+            details: details,
+            itinerary: itinerary,
+            price: price,
+            currency: currency,
+            style: style,
+            stay: stay,
+            tags: tags,
+            photos: photos,
+            start: start,
+            end: end,
+            hasEnd: hasEnd,
+            flexible: flexible,
+            size: size,
+            women: women,
+            extras: extras,
+            costs: costs,
+            initialMembers: initialMembers,
+            publicationKey: publicationKey,
+            lastPayload: lastPayload)
+        if let data = try? JSONEncoder().encode(draft) { UserDefaults.standard.set(data, forKey: draftKey) }
+    }
+    private func restoreDraft() {
+        guard let data = UserDefaults.standard.data(forKey: draftKey),
+              let draft = try? JSONDecoder().decode(Draft.self, from: data),
+              Date().timeIntervalSince(draft.saved) < 86400 else { clearDraft(); return }
+        title = draft.title
+        place = draft.place
+        origin = draft.origin
+        details = draft.details
+        itinerary = draft.itinerary
+        price = draft.price
+        currency = draft.currency
+        style = draft.style
+        stay = draft.stay
+        tags = draft.tags
+        photos = draft.photos
+        start = draft.start
+        end = draft.end
+        hasEnd = draft.hasEnd
+        flexible = draft.flexible
+        size = draft.size
+        women = draft.women
+        extras = draft.extras
+        costs = draft.costs
+        initialMembers = draft.initialMembers
+        publicationKey = draft.publicationKey
+        lastPayload = draft.lastPayload
+    }
     func upload(_ item: PhotosPickerItem) async {
         uploading = true
         defer { uploading = false; selection = nil }
@@ -95,8 +186,8 @@ struct Composer: View {
                 guard let amount = Double(value), amount.isFinite, amount >= 0 else { throw Problem("Enter valid costs.") }
                 body[key] = amount
             }
-            if let style = editing?.style, !style.isEmpty { body["style"] = style }
-            if let stay = editing?.accommodation, !stay.isEmpty { body["accommodation"] = stay }
+            if !style.isEmpty { body["style"] = style }
+            if !stay.isEmpty { body["accommodation"] = stay }
             body["currency"] = currency
             if hasEnd { body["endDate"] = end.earthDay }
             if !itinerary.isEmpty { body["itinerary"] = itinerary }
@@ -109,6 +200,7 @@ struct Composer: View {
         if lastPayload != payload { publicationKey = UUID().uuidString; lastPayload = payload }
         if let editing { try await earth.post(editing.path + "/change", body) }
         else { try await earth.post(quick ? "quickies" : "trips", body, key: publicationKey) }
+        clearDraft()
         earth.revision += 1
         dismiss()
     }
@@ -156,6 +248,14 @@ struct Composer: View {
                 }
                 if !quick {
                     Section("Trip details") {
+                        Picker("Travel style", selection: $style) {
+                            Text("Choose").tag("")
+                            ForEach(["Adventure","Relaxed","Culture","Nature","City break","Nightlife","Spiritual","International"], id: \.self) { Text($0) }
+                        }
+                        Picker("Accommodation", selection: $stay) {
+                            Text("Choose").tag("")
+                            ForEach(["Hostel","Hotel","Apartment","Camping","Mixed"], id: \.self) { Text($0) }
+                        }
                         Stepper("Already going · \(initialMembers)", value: $initialMembers, in: 1...max(1,size-1))
                         ForEach(Self.extraFields, id: \.self) { field in
                             TextField(field == "meetingPoint" ? "Meeting point" : field.capitalized, text: $extras[field, default: ""], axis: .vertical)
@@ -182,7 +282,9 @@ struct Composer: View {
                     .disabled(uploading || tags.isEmpty || title.count < (quick ? 3 : 5) || place.count < 2 ||
                               (quick ? details.count < 10 : origin.count < 2))
             }.navigationTitle(editing != nil ? "Change plan" : quick ? "Publish Quickie" : "Publish trip")
-                .toolbar { Button("Cancel") { dismiss() } }
+                .toolbar { Button("Cancel") { clearDraft(); dismiss() } }
+                .onChange(of: phase) { if phase == .background { saveDraft() } }
+                .onAppear { if !loaded && editing == nil { restoreDraft(); loaded = true } }
                 .task {
                     if !loaded, let editing { populate(editing); loaded = true }
                     let p: Preferences? = try? await earth.request("settings")
@@ -196,22 +298,25 @@ struct Detail: View {
     @EnvironmentObject var earth: Earth
     @State var plan: Plan
     @State private var edit = false
+    @State private var hasAccepted = true
     @State private var message = ""
     @State private var seats = 1
     @State private var notice = ""
     @State private var thread: String?
     func refresh() async {
-        do { plan = try await earth.request(plan.path) }
+        do {
+            plan = try await earth.request(plan.path)
+            if let id = earth.user?.id, id == plan.publisher?.id {
+                let entries: [Requests.Entry] = try await earth.request(plan.path + "/requests")
+                hasAccepted = entries.contains { $0.status == "accepted" }
+            }
+        }
         catch { notice = error.localizedDescription }
     }
     func contact(_ request: Bool) async throws {
-        guard let me = earth.user, let host = plan.publisher else { return }
-        struct Result: Decodable { let threadId: String }
-        let text = try await earth.transport(me.id, host.id, message)
-        var fields: [String:Any] = ["text":text]
-        if request { fields["seats"] = seats }
-        let result: Result = try await earth.request(plan.path + (request ? "/request" : "/message"), fields)
-        thread = result.threadId
+        guard let host = plan.publisher else { return }
+        thread = try await earth.contact(plan.path + (request ? "/request" : "/message"),
+                                         peer: host.id, text: message, seats: request ? seats : nil)
         message = ""
         notice = request ? "Request sent" : "Message sent"
         earth.revision += 1
@@ -220,13 +325,7 @@ struct Detail: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                if let photos = plan.photos, photos.count > 1 {
-                    TabView {
-                        ForEach(photos, id: \.self) { Picture(path: $0) }
-                    }.tabViewStyle(.page).frame(height: 260).clipShape(RoundedRectangle(cornerRadius: 20))
-                } else {
-                    Picture(path: plan.photos?.first, fallback: plan.cover).frame(height: 225).clipShape(RoundedRectangle(cornerRadius: 20))
-                }
+                Gallery(plan: plan)
                 Host(plan: plan)
                 if let host = plan.publisher { NavigationLink("View \(host.name)’s profile") { Profile(person: host) } }
                 Label([plan.origin,plan.place].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " → "), systemImage: "mappin")
@@ -235,18 +334,8 @@ struct Detail: View {
                 Text((plan.tags ?? []).joined(separator: " · ")).foregroundStyle(.secondary)
                 if let budget = plan.budget { Text(budget, format: .currency(code: plan.currency ?? "USD")) }
                 if let price = plan.price { Text(price) }
-                Text("The plan").font(.title2.bold())
-                Text(plan.description ?? "")
-                if let itinerary = plan.itinerary, !itinerary.isEmpty { DisclosureGroup("Itinerary") { Text(itinerary) } }
+                PlanSections(plan: plan)
                 if !notice.isEmpty { Text(notice) }
-                ForEach([plan.meetingPoint,plan.transport,plan.languages,plan.included,plan.excluded,plan.requirements].indices, id: \.self) { i in
-                    let values = [plan.meetingPoint,plan.transport,plan.languages,plan.included,plan.excluded,plan.requirements]
-                    if let value = values[i], !value.isEmpty {
-                        Text(["Meeting point","Transport","Languages","Included","Excluded","Requirements"][i]).bold()
-                        Text(value)
-                    }
-                }
-                NavigationLink("Travelers") { Members(path: plan.path) }
                 actions
             }.padding()
         }.navigationTitle(plan.place).task(id: earth.revision) { await refresh() }
@@ -255,8 +344,9 @@ struct Detail: View {
     @ViewBuilder var actions: some View {
         if earth.user == nil { Button("Sign in to connect") { earth.login = true }.buttonStyle(.borderedProminent) }
         else if earth.user?.id == plan.publisher?.id {
+            if plan.cancelled != true { Boost(path: plan.path + "/boost") }
             NavigationLink("Manage requests") { Requests(plan: plan) }
-            if plan.cancelled != true {
+            if plan.cancelled != true && !hasAccepted {
                 Button("Change plan") { edit = true }
                 ManagePlan(plan: plan, action: "cancel") { plan = $0 }
             }
@@ -269,7 +359,9 @@ struct Detail: View {
             }
             if let status = plan.requestStatus { Text("Request · \(status)") }
             if let id = thread ?? plan.threadId { NavigationLink("Open conversation") { Chat(id: id) } }
-            if plan.cancelled != true && plan.publisher != nil {
+            if earth.pending.contains(where: { $0.path.hasPrefix(plan.path + "/") }) {
+                Text("Message queued for encrypted delivery.")
+            } else if plan.cancelled != true && plan.publisher != nil {
                 TextField("Write to \(plan.host)", text: $message, axis: .vertical).textFieldStyle(.roundedBorder)
                 ActionButton("Send message") { try await contact(false) }.disabled(message.isEmpty)
                 if plan.joined != true && plan.requestStatus == nil && plan.availability != "Full" {
@@ -325,6 +417,7 @@ struct Requests: View {
             if !error.isEmpty { Text(error) }
             ForEach(entries) { entry in
                 Section("\(entry.name) · \(entry.seats) seats") {
+                    NavigationLink("View profile") { TravelerDestination(id: entry.userId) }
                     Text(entry.status.capitalized)
                     if entry.status == "accepted" {
                         ManagePlan(plan: plan, action: "remove", traveler: entry.userId) { _ in Task { await load() } }
