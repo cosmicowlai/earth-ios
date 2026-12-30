@@ -8,7 +8,7 @@ Native SwiftUI client for iPhone and iPad, targeting iOS 17+. Open `Earth.xcodep
 2. Select Earth and an iPhone simulator, then Run. Debug uses `http://localhost:3000`. The client adds `/api`. For a physical device, set the target’s `EARTH_ORIGIN` to an accessible HTTPS origin and select a signing team.
 3. Use an existing test account or sign up using the configured email or SMS service. For device testing, use a separate test account if messaging encryption is enabled.
 
-Release uses a deliberately inactive placeholder. Change `EARTH_ORIGIN` in Release and `com.example.earth` in both configurations before distribution. Keep the origin free of path components. The session uses an ephemeral cookie jar. Relaunching requires signing in again. The API expects the existing X-Earth-Client web header. Authorization decisions belong to the server.
+Release uses a deliberately inactive placeholder. Set `EARTH_ORIGIN[config=Release]` and `EARTH_BUNDLE_ID` in Config/Local.xcconfig before distribution. Keep the origin free of path components. The session uses an ephemeral cookie jar. Relaunching requires signing in again. The API expects the existing X-Earth-Client web header. Authorization decisions belong to the server.
 
 ## Screen map
 
@@ -26,7 +26,7 @@ DM Sans and its OFL license, the city catalog, travel badge artwork, covers, pho
 ### Runtime behavior and limits
 
 - Magnet requires an eligible account, server availability and access, location sharing, device permission and explicit opt-in. Go to Settings, enable Share city, allow location, then enable Magnet. Find Pulls in Settings or Messages. Updates run only while active, use coordinates rounded to three decimals, are throttled to ten seconds and refresh when stationary. There is no background location mode.
-- The app displays existing purchases and can consume available boosts. New App Store transactions and Google login are excluded pending product IDs, server-side entitlement verification and native authentication configuration. No web checkout is embedded.
+- The app displays existing purchases and can consume available boosts. New App Store transactions are excluded pending product IDs and server-side entitlement verification. No web checkout is embedded.
 - Notifications control in-app badges. Chat and inbox updates use foreground polling. The outbox queues introductions when a peer has no registered messaging key. Ordinary failed sends retain the draft for manual retry. An encrypted account is bound to its first registered key by the existing server. Browser private keys cannot be imported automatically. Unencrypted deployments receive readable messages.
 - Trip filters use the API. Keyword matching, activity tags and Quickie date filters apply to loaded pages. Load more to include subsequent results. Drafts are scoped to the signed-in user, expire after 24 hours and are discarded on explicit cancellation, publication or logout.
 - Deployment configuration, support addresses, policy copy, data disclosures and rights to published assets need release-owner review.
@@ -49,3 +49,12 @@ Before releasing, test a small iPhone and an iPad with VoiceOver, large text, li
 - Validate the archive and privacy report. Confirm the privacy manifest, privacy labels, public privacy and support URLs, age rating, export compliance for messaging, photo permissions, and rights to all bundled assets.
 - Check server moderation, filtering, reporting response procedures, blocking and deletion. Provide review credentials and live backend access. Review [Apple’s guidelines](https://developer.apple.com/app-store/review/guidelines/) before submission.
 - Keep digital purchases disabled until a compliant purchasing flow and server entitlement verification are available.
+
+## Apple and Google login
+
+Copy Config/Local.xcconfig.example to Config/Local.xcconfig. This ignored file holds public build settings only. Set EARTH_BUNDLE_ID, DEVELOPMENT_TEAM and the API origin using the URL syntax in the example. Keep private keys and web client secrets on the server.
+
+- Enable [Sign in with Apple](https://developer.apple.com/documentation/authenticationservices/implementing-user-authentication-with-sign-in-with-apple) for the App ID and refresh the provisioning profile. Set APPLE_LOGIN_ENABLED to YES to include the entitlement. Set APPLE_APP_BUNDLE_IDENTIFIER in the backend environment to match EARTH_BUNDLE_ID.
+- Create a [Google iOS OAuth client](https://developers.google.com/identity/protocols/oauth2/native-app) for this bundle ID. Use GOOGLE_IOS_CLIENT_ID in both environments. Set GOOGLE_REVERSED_CLIENT_ID in Local.xcconfig to the reversed client ID URL scheme from Google.
+
+Build in Xcode and test on a signed device. Buttons require both local configuration and server availability. Verify cancellation, registration with consent, logout and returning login. Check Apple Hide My Email and the return from the Google browser session.

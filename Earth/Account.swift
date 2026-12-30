@@ -22,6 +22,8 @@ struct PolicyLink: View {
 }
 
 struct Auth: View {
+    static let rulesVersion = "2026-12-13"
+    @State private var socialBusy = false
     struct Challenge: Decodable { let challengeId: String }
     struct Proof: Decodable { let signupToken: String }
     @EnvironmentObject var earth: Earth
@@ -41,6 +43,11 @@ struct Auth: View {
     var body: some View {
         NavigationStack {
             Form {
+                if token.isEmpty && challenge.isEmpty && mode != "Reset" {
+                    SocialLogin(register: signup, busy: $socialBusy)
+                        .id(signup)
+                }
+                Group {
                 if token.isEmpty {
                     if challenge.isEmpty {
                         Picker("Method", selection: $mode) {
@@ -79,8 +86,10 @@ struct Auth: View {
                 if !challenge.isEmpty {
                     Button("Start over") { challenge = ""; token = ""; code = ""; password = ""; accepted = false }
                 }
+                }.disabled(socialBusy)
             }.navigationTitle(signup ? "Create account" : "Sign in")
-                .toolbar { Button("Cancel") { dismiss() } }
+                .toolbar { Button("Cancel") { dismiss() }.disabled(socialBusy) }
+                .interactiveDismissDisabled(socialBusy)
         }
     }
     var buttonTitle: String {
@@ -101,7 +110,7 @@ struct Auth: View {
             return
         } else if !token.isEmpty {
             var registration: [String:Any] = ["name":name,"age":Int(age) ?? 0,"gender":gender,
-                "signupToken":token,"rulesVersion":"2026-12-13"]
+                "signupToken":token,"rulesVersion":Self.rulesVersion]
             if !password.isEmpty { registration["password"] = password }
             earth.user = try await earth.request("auth/register", registration)
         } else {

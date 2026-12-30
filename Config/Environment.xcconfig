@@ -1,0 +1,12 @@
+// Public app settings only. Local overrides are ignored by Git.
+EARTH_BUNDLE_ID = com.example.earth
+APPLE_LOGIN_ENABLED = NO
+GOOGLE_IOS_CLIENT_ID =
+GOOGLE_REVERSED_CLIENT_ID = com.example.earth.disabled
+EARTH_ORIGIN = https:/$()/earth.invalid
+EARTH_ORIGIN[config=Debug] = http:/$()/localhost:3000
+#include? "Local.xcconfig"
+PRODUCT_BUNDLE_IDENTIFIER = $(EARTH_BUNDLE_ID)
+APPLE_ENTITLEMENTS_YES = Config/Earth.entitlements
+APPLE_ENTITLEMENTS_NO =
+CODE_SIGN_ENTITLEMENTS = $(APPLE_ENTITLEMENTS_$(APPLE_LOGIN_ENABLED))

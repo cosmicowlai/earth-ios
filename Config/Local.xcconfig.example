@@ -1,0 +1,9 @@
+// Copy to Config/Local.xcconfig and replace these values before signing.
+EARTH_BUNDLE_ID = com.example.earth
+// DEVELOPMENT_TEAM = YOUR_TEAM_ID
+// EARTH_ORIGIN[config=Release] = https:/$()/api.example.com
+// Enable Sign in with Apple for this App ID first.
+APPLE_LOGIN_ENABLED = NO
+// Google OAuth iOS client and corresponding reversed URL scheme.
+GOOGLE_IOS_CLIENT_ID =
+GOOGLE_REVERSED_CLIENT_ID = com.example.earth.disabled
